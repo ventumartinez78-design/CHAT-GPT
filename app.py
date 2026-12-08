@@ -33,10 +33,13 @@ MIN_24H_TURNOVER = float(os.getenv("MIN_24H_TURNOVER_USDT", "1000000"))
 OKX_REST_BASE = os.getenv("OKX_REST_BASE", "https://eea.okx.com").rstrip("/")
 OKX_WS_URL = os.getenv("OKX_WS_URL", "wss://wseea.okx.com/ws/v5/public")
 WINDOW_SECONDS = int(os.getenv("WINDOW_SECONDS", "30"))
-MIN_TRADES = int(os.getenv("MIN_TRADES_10S", "8"))
-PREPUMP_SCORE = float(os.getenv("PREPUMP_SCORE", "62"))
-BREAKOUT_SCORE = float(os.getenv("BREAKOUT_SCORE", "78"))
-COOLDOWN = int(os.getenv("ALERT_COOLDOWN_SECONDS", "150"))
+MIN_TRADES = int(os.getenv("MIN_TRADES_10S", "12"))
+PREPUMP_SCORE = float(os.getenv("PREPUMP_SCORE", "75"))
+BREAKOUT_SCORE = float(os.getenv("BREAKOUT_SCORE", "88"))
+COOLDOWN = int(os.getenv("ALERT_COOLDOWN_SECONDS", "600"))
+MIN_VOLUME_10S = float(os.getenv("MIN_VOLUME_10S_USDT", "15000"))
+MIN_BUY_RATIO = float(os.getenv("MIN_BUY_AGGRESSOR_PCT", "58")) / 100.0
+MIN_CROSS_CONFIRMATIONS = int(os.getenv("MIN_CROSS_EXCHANGE_CONFIRMATIONS", "1"))
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 HOST = os.getenv("HOST", "0.0.0.0")
@@ -81,6 +84,7 @@ universes: dict[str, list[str]] = {}
 signals: deque = deque(maxlen=300)
 alert_queue: asyncio.PriorityQueue = asyncio.PriorityQueue(maxsize=500)
 sequence = 0
+last_base_alert: dict[str, float] = {}
 http_session: aiohttp.ClientSession | None = None
 
 
@@ -243,10 +247,17 @@ async def evaluate_loop() -> None:
                 tier, priority = "PRE-PUMP", 1
             else:
                 continue
-            # Avoid stale/illiquid prints and prevent repeat alerts on the same venue-symbol.
-            if metrics["volume_10s_usdt"] < 5000 or metrics["trades_10s"] < MIN_TRADES:
+            # Strict quality filters reduce weak alerts and duplicate venue notifications.
+            if metrics["volume_10s_usdt"] < MIN_VOLUME_10S or metrics["trades_10s"] < MIN_TRADES:
+                continue
+            if metrics["buy_aggressor_pct"] < MIN_BUY_RATIO * 100:
+                continue
+            if metrics["cross_exchange_confirmations"] < MIN_CROSS_CONFIRMATIONS:
+                continue
+            if now - last_base_alert.get(state.base, 0.0) < COOLDOWN:
                 continue
             state.last_alert = now
+            last_base_alert[state.base] = now
             sequence += 1
             signal = {**metrics, "tier": tier, "id": sequence, "created_at": now}
             signals.appendleft(signal)
@@ -454,7 +465,12 @@ async def api_status():
             "tracked_symbols": len(states), "signals_in_memory": len(signals),
             "telegram_configured": bool(TELEGRAM_TOKEN and TELEGRAM_CHAT_ID),
             "alert_queue_size": alert_queue.qsize(),
-            "universe_refresh_seconds": UNIVERSE_REFRESH}
+            "universe_refresh_seconds": UNIVERSE_REFRESH,
+            "filters": {"prepump_score": PREPUMP_SCORE, "breakout_score": BREAKOUT_SCORE,
+                        "min_trades_10s": MIN_TRADES, "min_volume_10s_usdt": MIN_VOLUME_10S,
+                        "min_buy_aggressor_pct": round(MIN_BUY_RATIO * 100, 1),
+                        "min_cross_exchange_confirmations": MIN_CROSS_CONFIRMATIONS,
+                        "alert_cooldown_seconds": COOLDOWN}}
 
 DASHBOARD_HTML = r'''<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

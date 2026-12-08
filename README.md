@@ -89,3 +89,14 @@ Abre `http://localhost:8080`.
 ## Seguridad
 
 Este proyecto no requiere claves privadas de Binance, Bybit ni OKX. No añadas claves de trading. Mantén el token de Telegram como secreto de Railway.
+
+
+## Ajuste anti-exceso de señales (perfil estricto)
+
+El paquete usa ahora valores iniciales más selectivos: score PRE-PUMP 75, BREAKOUT 88, al menos 12 operaciones en 10 segundos, 15.000 USDT de volumen en 10 segundos, compras agresoras >=58%, confirmación de al menos otro exchange y enfriamiento global de 10 minutos por activo (evita alertas duplicadas de Binance/Bybit/OKX). También limita el universo a 60 contratos por exchange con volumen diario mínimo de 5 millones USDT.
+
+Puedes ajustar estos valores en Railway → tu servicio → Variables. Si aún hay demasiadas alertas, sube `PREPUMP_SCORE` a 80 y `MIN_VOLUME_10S_USDT` a 25000. Si deja de detectar oportunidades, baja `MIN_CROSS_EXCHANGE_CONFIRMATIONS` a 0 o `PREPUMP_SCORE` a 70.
+
+## Abrir el panel web
+
+Tras desplegar el servicio en Railway: abre el proyecto → servicio del bot → Settings → Networking → Generate Domain. Copia el dominio HTTPS generado y ábrelo en el navegador. La ruta raíz `/` muestra el panel; `/health` comprueba que la aplicación responde. El panel se actualiza automáticamente y muestra exchanges conectados, contratos vigilados, alertas en memoria y últimas señales.
